@@ -1,6 +1,6 @@
 import * as anchor from '@coral-xyz/anchor';
 import { Program } from '@coral-xyz/anchor';
-import { Keypair } from '@solana/web3.js';
+import { Keypair, PublicKey } from '@solana/web3.js';
 import { Journal } from '../target/types/journal';
 
 describe('journal', () => {
@@ -11,90 +11,63 @@ describe('journal', () => {
 
   const program = anchor.workspace.Journal as Program<Journal>;
 
-  const journalKeypair = Keypair.generate();
+  const title = "My First Journal";
+  const message = "This is my first journal entry.";
+  let journalEntryPDA: PublicKey;
+  let bump: number;
 
-  it('Initialize Journal', async () => {
+  beforeAll(async () => {
+    // Derive PDA for the journal entry
+    [journalEntryPDA, bump] = PublicKey.findProgramAddressSync(
+      [ Buffer.from(title), payer.publicKey.toBuffer()],
+      program.programId
+    );
+  });
+
+  it('Create Journal Entry', async () => {
     await program.methods
-      .initialize()
+      .createJournalEntry(title, message)
       .accounts({
-        journal: journalKeypair.publicKey,
-        payer: payer.publicKey,
-      })
-      .signers([journalKeypair])
-      .rpc();
-
-    const currentCount = await program.account.journal.fetch(
-      journalKeypair.publicKey
-    );
-
-    expect(currentCount.count).toEqual(0);
-  });
-
-  it('Increment Journal', async () => {
-    await program.methods
-      .increment()
-      .accounts({ journal: journalKeypair.publicKey })
-      .rpc();
-
-    const currentCount = await program.account.journal.fetch(
-      journalKeypair.publicKey
-    );
-
-    expect(currentCount.count).toEqual(1);
-  });
-
-  it('Increment Journal Again', async () => {
-    await program.methods
-      .increment()
-      .accounts({ journal: journalKeypair.publicKey })
-      .rpc();
-
-    const currentCount = await program.account.journal.fetch(
-      journalKeypair.publicKey
-    );
-
-    expect(currentCount.count).toEqual(2);
-  });
-
-  it('Decrement Journal', async () => {
-    await program.methods
-      .decrement()
-      .accounts({ journal: journalKeypair.publicKey })
-      .rpc();
-
-    const currentCount = await program.account.journal.fetch(
-      journalKeypair.publicKey
-    );
-
-    expect(currentCount.count).toEqual(1);
-  });
-
-  it('Set journal value', async () => {
-    await program.methods
-      .set(42)
-      .accounts({ journal: journalKeypair.publicKey })
-      .rpc();
-
-    const currentCount = await program.account.journal.fetch(
-      journalKeypair.publicKey
-    );
-
-    expect(currentCount.count).toEqual(42);
-  });
-
-  it('Set close the journal account', async () => {
-    await program.methods
-      .close()
-      .accounts({
-        payer: payer.publicKey,
-        journal: journalKeypair.publicKey,
+        journalEntry: journalEntryPDA,
+        owner: payer.publicKey,
+        systemProgram: anchor.web3.SystemProgram.programId,
       })
       .rpc();
 
-    // The account should no longer exist, returning null.
-    const userAccount = await program.account.journal.fetchNullable(
-      journalKeypair.publicKey
-    );
-    expect(userAccount).toBeNull();
+    const journalEntry = await program.account.journalEntryState.fetch(journalEntryPDA);
+    expect(journalEntry.title).toEqual(title);
+    expect(journalEntry.message).toEqual(message);
+    expect(journalEntry.owner.toBase58()).toEqual(payer.publicKey.toBase58());
+  });
+
+  it('Update Journal Entry', async () => {
+    const updatedMessage = "This is an updated journal entry.";
+
+    await program.methods
+      .updateJournalEntry(title, updatedMessage)
+      .accounts({
+        journalEntry: journalEntryPDA,
+        owner: payer.publicKey,
+        systemProgram: anchor.web3.SystemProgram.programId,
+      })
+      .rpc();
+
+    const journalEntry = await program.account.journalEntryState.fetch(journalEntryPDA);
+    expect(journalEntry.message).toEqual(updatedMessage);
+  });
+
+  it('Delete Journal Entry', async () => {
+
+    await program.methods
+      .deleteJournalEntry(title)
+      .accounts({
+        journalEntry: journalEntryPDA,
+        owner: payer.publicKey,
+        systemProgram: anchor.web3.SystemProgram.programId,
+      })
+      .rpc();
+
+    const deletedEntry = await program.account.journalEntryState.fetchNullable(journalEntryPDA);
+    expect(deletedEntry).toBeNull();
   });
 });
